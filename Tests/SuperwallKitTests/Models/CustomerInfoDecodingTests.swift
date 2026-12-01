@@ -47,7 +47,8 @@ struct CustomerInfoDecodingTests {
 
     let customerInfo = CustomerInfo.forExternalPurchaseController(
       storage: storage,
-      subscriptionStatus: .active([entitlement])
+      subscriptionStatus: .active([entitlement]),
+      granted: []
     )
 
     let preserved = customerInfo.entitlements.first
@@ -59,6 +60,37 @@ struct CustomerInfoDecodingTests {
     #expect(preserved?.state == .subscribed)
     #expect(preserved?.offerType == nil)
     #expect(preserved?.productIds == ["legacy_product"])
+  }
+
+  @Test("External controller entitlement supersedes a granted one with the same ID")
+  func testExternalEntitlementSupersedesGrantedWithSameId() {
+    let expiresAt = Date(timeIntervalSince1970: 1_735_689_600)
+    let external = Entitlement(
+      id: "pro",
+      isActive: true,
+      store: .stripe,
+      expiresAt: expiresAt,
+      willRenew: false,
+      state: .subscribed,
+      offerType: nil
+    )
+    let grantedSameId = Entitlement(id: "pro", isActive: true)
+    let grantedOther = Entitlement(id: "vip", isActive: true)
+
+    let customerInfo = CustomerInfo.forExternalPurchaseController(
+      storage: StorageMock(),
+      subscriptionStatus: .active([external]),
+      granted: [grantedSameId, grantedOther]
+    )
+
+    // The controller's copy keeps its provider and renewal metadata.
+    let pro = customerInfo.entitlements.first { $0.id == "pro" }
+    #expect(customerInfo.entitlements.filter { $0.id == "pro" }.count == 1)
+    #expect(pro?.store == .stripe)
+    #expect(pro?.expiresAt == expiresAt)
+    #expect(pro?.willRenew == false)
+    // A granted entitlement the controller does not supply is kept.
+    #expect(customerInfo.entitlements.contains { $0.id == "vip" && $0.isActive })
   }
 
   @Test("Decode SubscriptionTransaction with milliseconds using subscriptionsApi decoder")
